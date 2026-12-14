@@ -225,7 +225,7 @@ let
   nixConf = pkgsHost.writeText "nix.conf" ''
     experimental-features = nix-command flakes
     ssl-cert-file = /etc/ssl/certs/ca-bundle.crt
-    sandbox = fallback
+    sandbox = false
     auto-optimise-store = false
     build-users-group =
   '';
