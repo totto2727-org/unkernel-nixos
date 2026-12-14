@@ -1,0 +1,9 @@
+result
+result-*
+*.erofs
+*.id
+*.img
+dist/
+__pycache__/
+*.pyc
+.DS_Store
