@@ -1,61 +1,62 @@
 # unkernel-nixos
 
-Minimal **NixOS (`aarch64-linux`)** EROFS distro images with full **systemd** (PID 1) for [`unkernel`](https://github.com/pithings/unkernel) and [`unkernel-rs`](https://github.com/NJannasch/unkernel-rs).
+Minimal **NixOS (`aarch64-linux`)** EROFS distro images for [`unkernel`](https://github.com/pithings/unkernel) and [`unkernel-rs`](https://github.com/NJannasch/unkernel-rs), offering both full **systemd** variants and lightweight **`kw-init`** (`RamSnapshot`-compatible) variants.
 
 ## Variants
 
-| Package | Fast build (`zstd,level=3`) | Contents | Size (`zstd,level=15`) | Size (`-fast`) |
-| --- | --- | --- | ---: | ---: |
-| `.#nixos` (`.#default`) | `.#nixos-fast` | `systemd` + default `user` (passwordless `sudo`) + `nix` + `nix-daemon` + `nixos-rebuild-ng` | ~171 MiB (171.36 MiB) | ~182 MiB (182.24 MiB) |
-| `.#nixos-slim` | `.#nixos-slim-fast` | `systemd` + default `user` (passwordless `sudo`) + `nix` + `nix-daemon` (no `nixos-rebuild-ng`) | ~112 MiB (111.81 MiB) | ~120 MiB (120.25 MiB) |
-| `.#nixos-minimal` | `.#nixos-minimal-fast` | Minimal `systemd` + default `user` (passwordless `sudo`) (no `nix` / `nix-daemon`) | ~82 MiB (82.33 MiB) | ~89 MiB (88.57 MiB) |
+| Package | PID 1 | `nix` | `nixos-rebuild` | `RamSnapshot` | Use case |
+| --- | --- | --- | --- | --- | --- |
+| `.#nixos` (`.#default`) | `systemd` | Yes (`nix-daemon`) | Yes | — | Full NixOS VM with `systemd`, `nix`, and `sudo nixos-rebuild switch` |
+| `.#nixos-systemd-slim` | `systemd` | Yes (`nix-daemon`) | No | — | `systemd` + `nix` without `nixos-rebuild-ng` |
+| `.#nixos-systemd-minimal` | `systemd` | No | No | — | Minimal `systemd` NixOS without `nix` |
+| `.#nixos-kw-init-slim` | `kw-init` | Yes (single-user) | No | Supported | Lightweight `kw-init` with `nix` (`nix-command flakes`) and `RamSnapshot` support |
+| `.#nixos-kw-init-minimal` | `kw-init` | No | No | Supported | Ultra-lightweight `kw-init` without `nix` (ideal for Caseyard / fast `RamSnapshot` sandboxes) |
+
+All variants are compressed with `zstd,level=15` and include a default non-root `user` (`uid=1000`, `gid=100`, `HOME=/home/user`) with passwordless `sudo`.
 
 ## Highlights
 
-- **Real `nixpkgs.lib.nixosSystem` module build**: Each variant is a standard NixOS `aarch64-linux` configuration built from [`nix/unkernel-module.nix`](./nix/unkernel-module.nix) (`boot.isContainer = true` + `profiles/minimal.nix`), exposed as both `nixosConfigurations.{nixos,nixos-slim,nixos-minimal}` and `nixosModules.unkernel`.
+- **Full `systemd` variants (`nixos`, `nixos-systemd-slim`, `nixos-systemd-minimal`)**: Standard NixOS `aarch64-linux` configurations built via `nixpkgs.lib.nixosSystem` and [`nix/unkernel-module.nix`](./nix/unkernel-module.nix) (`boot.isContainer = true` + `profiles/minimal.nix`), exposed as `nixosConfigurations.{nixos,nixos-systemd-slim,nixos-systemd-minimal}` and `nixosModules.unkernel`. Boots into real NixOS stage-2 (`systemd-journald`, `dbus`, `systemd-logind`, `systemd-tmpfiles`, `systemd-sysctl`, unkernel `kw-*` services, and socket-activated `nix-daemon` where enabled).
+- **Lightweight `kw-init` variants (`nixos-kw-init-slim`, `nixos-kw-init-minimal`)**: Omit `systemd` and boot directly via `kw-init` into `/usr/bin/kwbox tty serve`, keeping the guest compatible with `unkernel-rs` cooperative `wasm_snapshot_point` (`RamSnapshot`). Includes essential POSIX/Caseyard utilities (`bash`, `coreutils` including `test` and `readlink`, `util-linux`, `procps`, `shadow`, setuid `sudo`, `linux-pam`, `glibc`, `gnugrep`, `gnused`, `gawk`, `findutils`, `diffutils`, `which`, `gzip`, `gnutar`, `tzdata`, `iana-etc`, `cacert`).
+- **Built-in `nix` CLI & pre-populated store DB**:
+  - `nixos` and `nixos-systemd-slim` provide `nix` (`nix-command flakes`, `sandbox = true`, `trusted-users = root @wheel`) with socket-activated `nix-daemon`. `nixos` also includes `nixos-rebuild-ng` and starter `/etc/nixos/{flake.nix,configuration.nix,unkernel.nix}`.
+  - `nixos-kw-init-slim` provides single-user `nix` (`nix-command flakes`, `ssl-cert-file = /etc/ssl/certs/ca-bundle.crt`, `sandbox = fallback`, pre-populated `/nix/var/nix/db/db.sqlite`) writable by `user` and `root` without running a background daemon, so `RamSnapshot` is never blocked.
 - **Native ARM64 CI & macOS Linux-builder friendly**: Builds natively on `aarch64-linux` (including GitHub Actions `ubuntu-24.04-arm`), and can also be built from `aarch64-darwin` or `x86_64-linux` when an `aarch64-linux` builder is configured.
-- **Full systemd PID 1**: Boots via `kw-init` (`/usr/lib/kw/rc`) into real NixOS stage-2 `toplevel/init` (`activate` + `systemd`) with `systemd-journald`, `dbus`, `systemd-logind`, `systemd-tmpfiles`, `systemd-sysctl`, and unkernel services (`kw-net`, `kw-welcome`, `kw-tty-login`, `kw-tty-serve`), plus socket-activated `nix-daemon` on `nixos` and `nixos-slim`.
-- **Built-in `nix` CLI, daemon & `nixos-rebuild-ng`** (`nixos` / `nixos-slim`): Includes `nix` with `experimental-features = nix-command flakes`, `sandbox = true`, `trusted-users = root @wheel`, and a pre-populated `/nix/var/nix/db/db.sqlite` store database. `nixos` (`.#default`) also preinstalls `nixos-rebuild` (`nixos-rebuild-ng`) and starter `/etc/nixos/{flake.nix,configuration.nix,unkernel.nix}`.
-- **Default non-root `user` + passwordless `sudo`**: Boots and executes as `user` (`uid=1000`, `gid=100`, `HOME=/home/user`, `wheel` group) across `unkernel`, `unkernel-rs exec`, and `unkernel-rs shell`, with passwordless `sudo` via NixOS `security.sudo` and `/run/wrappers`.
-- **Both `unkernel` and `unkernel-rs` compatible**: Supports interactive console (`hvc0` via `kwbox tty login`), host `exec` / vsock port 1022 (`kwbox tty serve`), passwordless `sudo` for `user`, and clean `/data` shutdown hook.
 
 ## Download (GitHub Releases)
 
 Prebuilt `zstd,level=15` EROFS images and SHA-256 checksums are published on [GitHub Releases](https://github.com/totto2727-org/unkernel-nixos/releases):
 
 - `nixos.erofs`, `nixos.id` — Full image (`systemd` + `nix` + `nix-daemon` + `nixos-rebuild-ng`)
-- `nixos-slim.erofs`, `nixos-slim.id` — Slim image (`systemd` + `nix` + `nix-daemon`)
-- `nixos-minimal.erofs`, `nixos-minimal.id` — Minimal image (`systemd` only)
+- `nixos-systemd-slim.erofs`, `nixos-systemd-slim.id` — Slim `systemd` image (`systemd` + `nix` + `nix-daemon`)
+- `nixos-systemd-minimal.erofs`, `nixos-systemd-minimal.id` — Minimal `systemd` image (`systemd` only)
+- `nixos-kw-init-slim.erofs`, `nixos-kw-init-slim.id` — Lightweight `kw-init` image with `nix` (`RamSnapshot` compatible)
+- `nixos-kw-init-minimal.erofs`, `nixos-kw-init-minimal.id` — Ultra-lightweight `kw-init` image without `nix` (`RamSnapshot` / Caseyard compatible)
 - `SHA256SUMS` — SHA-256 checksums for all release assets
 
 ```sh
-# Download the default image and checksums (replace nixos.erofs with nixos-slim.erofs or nixos-minimal.erofs if preferred)
+# Download an image and checksums (substitute any variant name above)
 curl -fLO https://github.com/totto2727-org/unkernel-nixos/releases/latest/download/nixos.erofs
 curl -fLO https://github.com/totto2727-org/unkernel-nixos/releases/latest/download/SHA256SUMS
 
 # Verify checksum
 grep ' nixos\.erofs$' SHA256SUMS | shasum -a 256 -c -
 
-# Run with unkernel or unkernel-rs
+# Run with unkernel-rs
 unkernel-rs shell --mem 512 --distro-file ./nixos.erofs
 ```
 
 ## Build
 
 ```sh
-# Default full image with nix + nix-daemon + nixos-rebuild-ng (zstd level 15, ~171 MiB)
-nix build .#default          # alias of .#nixos
+# systemd variants
+nix build .#default                # alias of .#nixos (systemd + nix + nixos-rebuild-ng)
+nix build .#nixos-systemd-slim     # systemd + nix
+nix build .#nixos-systemd-minimal  # systemd only
 
-# Slim image with nix + nix-daemon, without nixos-rebuild-ng (zstd level 15, ~112 MiB)
-nix build .#nixos-slim
-
-# Minimal image without nix / nix-daemon (zstd level 15, ~82 MiB)
-nix build .#nixos-minimal
-
-# Faster builds for iteration (zstd level 3)
-nix build .#nixos-fast
-nix build .#nixos-slim-fast
-nix build .#nixos-minimal-fast
+# kw-init (RamSnapshot-compatible) variants
+nix build .#nixos-kw-init-slim     # kw-init + nix
+nix build .#nixos-kw-init-minimal  # kw-init only (Caseyard compatible)
 ```
 
 Artifacts are produced at `./result/nixos.erofs` and `./result/nixos.id`.
@@ -81,9 +82,9 @@ npx --yes unkernel --distro ./result/nixos.erofs --mem 512
 ### With `unkernel-rs` (Rust/Wasmtime)
 
 ```sh
-# One-shot command execution over vsock (kwtty serve)
+# One-shot command execution over vsock (kwbox tty serve)
 unkernel-rs exec --mem 512 --distro-file ./result/nixos.erofs -- \
-  /bin/sh -lc 'ps -p 1 -o pid,comm; systemctl is-system-running; grep PRETTY_NAME /etc/os-release'
+  /bin/sh -lc 'ps -p 1 -o pid,comm; grep PRETTY_NAME /etc/os-release'
 
 # Interactive shell
 unkernel-rs shell --mem 512 --distro-file ./result/nixos.erofs
@@ -91,6 +92,8 @@ unkernel-rs shell --mem 512 --distro-file ./result/nixos.erofs
 
 ## Layout
 
-- `flake.nix` — Defines `nixosModules.unkernel`, `nixosConfigurations.{nixos,nixos-slim,nixos-minimal}`, and the EROFS image packages (`nixos`, `nixos-slim`, `nixos-minimal`, plus `-fast` variants).
-- `nix/unkernel-module.nix` — Shared NixOS module for unkernel (`boot.isContainer = true`, `user` + passwordless `sudo`, `kw-*` systemd services, shutdown hook, and kernel compatibility settings).
+- `flake.nix` — Defines `nixosModules.unkernel`, `nixosConfigurations.{nixos,nixos-systemd-slim,nixos-systemd-minimal}`, and the 5 EROFS image packages (`nixos`, `nixos-systemd-slim`, `nixos-systemd-minimal`, `nixos-kw-init-slim`, `nixos-kw-init-minimal`, plus `default`).
+- `nix/unkernel-module.nix` — Shared NixOS module for `systemd` variants (`boot.isContainer = true`, `user` + passwordless `sudo`, `kw-*` systemd services, shutdown hook, and kernel compatibility settings).
+- `nix/mk-systemd-erofs.nix` — EROFS builder for the `systemd` variants (`nixos`, `nixos-systemd-slim`, `nixos-systemd-minimal`).
+- `nix/mk-kw-init-erofs.nix` — EROFS builder for the lightweight `kw-init` / `RamSnapshot` variants (`nixos-kw-init-slim`, `nixos-kw-init-minimal`).
 - `scripts/build-erofs.py` — Streams the staged rootfs and Nix store closure into `mkfs.erofs --tar=f -b 4096 -L kwroot`, verifies with `fsck.erofs`, and writes the `KWDISTRO` header.
