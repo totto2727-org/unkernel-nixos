@@ -18,13 +18,13 @@ jobs:
     runs-on: ubuntu-24.04-arm
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7.0.1
 
       - name: Syntax check build-erofs.py
         run: python3 -m py_compile scripts/build-erofs.py
 
       - name: Install Nix
-        uses: DeterminateSystems/determinate-nix-action@v3
+        uses: DeterminateSystems/determinate-nix-action@v3.25.0
 
       - name: Flake check
         run: nix flake check --no-build
