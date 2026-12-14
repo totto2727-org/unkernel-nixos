@@ -167,14 +167,11 @@
     };
   };
 
-  environment.etc."systemd/system-shutdown/kw-shutdown" = {
-    mode = "0755";
-    source = pkgs.writeShellScript "kw-shutdown" ''
-      if ${pkgs.util-linux}/bin/mountpoint -q /data && [ -x /usr/lib/kw/data-stop ]; then
-        /usr/lib/kw/data-stop || true
-      fi
-      ${pkgs.coreutils}/bin/sync
-      exit 0
-    '';
-  };
+  systemd.shutdown.kw-shutdown = pkgs.writeShellScript "kw-shutdown" ''
+    if ${pkgs.util-linux}/bin/mountpoint -q /data && [ -x /usr/lib/kw/data-stop ]; then
+      /usr/lib/kw/data-stop || true
+    fi
+    ${pkgs.coreutils}/bin/sync
+    exit 0
+  '';
 }
