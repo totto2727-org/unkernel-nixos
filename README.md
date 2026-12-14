@@ -12,10 +12,11 @@ Minimal **NixOS (`aarch64-linux`)** EROFS distro images with full **systemd** (P
 
 ## Highlights
 
-- **Zero Linux builder required on macOS**: Fetches prebuilt `aarch64-linux` packages from `cache.nixos.org` via `closureInfo`, builds the rootfs tar stream with exact Linux ownership/modes/setuid bits, and packs an `erofs` image (`-b 4096 -L kwroot`, `zstd`, `KWDISTRO` header) natively on `aarch64-darwin`, `x86_64-darwin`, `aarch64-linux`, or `x86_64-linux`.
-- **Full systemd PID 1**: Boots `systemd` (`multi-user.target`, `State: running`, `Failed: 0 units`) with `systemd-journald`, `dbus`, `systemd-logind`, `systemd-tmpfiles`, `systemd-sysctl`, and unkernel services (`kw-net`, `kw-welcome`, `kw-tty-login`, `kw-tty-serve`), plus socket-activated `nix-daemon` on `nixos` and `nixos-slim`.
-- **Built-in `nix` CLI, daemon & `nixos-rebuild-ng`** (`nixos` / `nixos-slim`): Includes `nix` (`2.35.6`) with `experimental-features = nix-command flakes`, `sandbox = true`, `trusted-users = root @wheel`, `nixbld1..8` build users, CA certificates (`cacert`), and a pre-populated `/nix/var/nix/db/db.sqlite` store database for both `user` and `root`. `nixos` (`.#default`) also preinstalls `nixos-rebuild-ng` and starter `/etc/nixos/{flake.nix,configuration.nix}`.
-- **Default non-root `user` + passwordless `sudo`**: Boots and executes as `user` (`uid=1000`, `gid=100`, `HOME=/home/user`, `wheel` group) across `unkernel`, `unkernel-rs exec`, and `unkernel-rs shell`, with passwordless `sudo` (`/etc/sudoers` + `/etc/sudoers.d`) and NixOS-compatible `/etc/static` + `/run/wrappers` layout.
+- **Real `nixpkgs.lib.nixosSystem` module build**: Each variant is a standard NixOS `aarch64-linux` configuration built from [`nix/unkernel-module.nix`](./nix/unkernel-module.nix) (`boot.isContainer = true` + `profiles/minimal.nix`), exposed as both `nixosConfigurations.{nixos,nixos-slim,nixos-minimal}` and `nixosModules.unkernel`.
+- **Native ARM64 CI & macOS Linux-builder friendly**: Builds natively on `aarch64-linux` (including GitHub Actions `ubuntu-24.04-arm`), and can also be built from `aarch64-darwin` or `x86_64-linux` when an `aarch64-linux` builder is configured.
+- **Full systemd PID 1**: Boots via `kw-init` (`/usr/lib/kw/rc`) into real NixOS stage-2 `toplevel/init` (`activate` + `systemd`) with `systemd-journald`, `dbus`, `systemd-logind`, `systemd-tmpfiles`, `systemd-sysctl`, and unkernel services (`kw-net`, `kw-welcome`, `kw-tty-login`, `kw-tty-serve`), plus socket-activated `nix-daemon` on `nixos` and `nixos-slim`.
+- **Built-in `nix` CLI, daemon & `nixos-rebuild-ng`** (`nixos` / `nixos-slim`): Includes `nix` with `experimental-features = nix-command flakes`, `sandbox = true`, `trusted-users = root @wheel`, and a pre-populated `/nix/var/nix/db/db.sqlite` store database. `nixos` (`.#default`) also preinstalls `nixos-rebuild` (`nixos-rebuild-ng`) and starter `/etc/nixos/{flake.nix,configuration.nix,unkernel.nix}`.
+- **Default non-root `user` + passwordless `sudo`**: Boots and executes as `user` (`uid=1000`, `gid=100`, `HOME=/home/user`, `wheel` group) across `unkernel`, `unkernel-rs exec`, and `unkernel-rs shell`, with passwordless `sudo` via NixOS `security.sudo` and `/run/wrappers`.
 - **Both `unkernel` and `unkernel-rs` compatible**: Supports interactive console (`hvc0` via `kwbox tty login`), host `exec` / vsock port 1022 (`kwbox tty serve`), passwordless `sudo` for `user`, and clean `/data` shutdown hook.
 
 ## Download (GitHub Releases)
@@ -61,7 +62,7 @@ Artifacts are produced at `./result/nixos.erofs` and `./result/nixos.id`.
 
 ## Running `sudo nixos-rebuild switch` inside the guest
 
-Building a full `nixpkgs.lib.nixosSystem` `toplevel` directly on macOS requires an `aarch64-linux` builder (for `etc.drv`, `activate.drv`, `system-units.drv`, `toplevel.drv`). Inside the `unkernel-rs` guest (which IS `aarch64-linux`), `sudo nixos-rebuild switch` works natively on `.#nixos` (`.#default`) using the bundled starter `/etc/nixos/flake.nix` and `/etc/nixos/configuration.nix` (requires `--mem 2048 --disk <path> --net`):
+Inside the `unkernel-rs` guest (which is native `aarch64-linux`), `sudo nixos-rebuild switch` works out of the box on `.#nixos` (`.#default`) using the bundled `/etc/nixos/{flake.nix,configuration.nix,unkernel.nix}` (requires `--mem 2048 --disk <path> --net`):
 
 ```sh
 unkernel-rs exec --mem 2048 --cpus 2 --net --disk ./nixos-data.img \
@@ -90,5 +91,6 @@ unkernel-rs shell --mem 512 --distro-file ./result/nixos.erofs
 
 ## Layout
 
-- `flake.nix` — Declares the `aarch64-linux` NixOS package sets (`nixos`, `nixos-slim`, `nixos-minimal` and `-fast` variants), systemd units, `/etc` configuration, and EROFS build derivations.
+- `flake.nix` — Defines `nixosModules.unkernel`, `nixosConfigurations.{nixos,nixos-slim,nixos-minimal}`, and the EROFS image packages (`nixos`, `nixos-slim`, `nixos-minimal`, plus `-fast` variants).
+- `nix/unkernel-module.nix` — Shared NixOS module for unkernel (`boot.isContainer = true`, `user` + passwordless `sudo`, `kw-*` systemd services, shutdown hook, and kernel compatibility settings).
 - `scripts/build-erofs.py` — Streams the staged rootfs and Nix store closure into `mkfs.erofs --tar=f -b 4096 -L kwroot`, verifies with `fsck.erofs`, and writes the `KWDISTRO` header.
