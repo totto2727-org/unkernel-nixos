@@ -29,10 +29,10 @@ jobs:
       - name: Flake check
         run: nix flake check --no-build
 
-      - name: Build fast variants
+      - name: Build variants
         run: |
           set -euo pipefail
-          for variant in nixos-minimal-fast nixos-slim-fast nixos-fast; do
+          for variant in nixos-kw-init-minimal nixos-kw-init-slim nixos-systemd-minimal nixos-systemd-slim nixos; do
             echo "::group::Building .#${variant}"
             nix build ".#${variant}" -o "result-${variant}"
             ls -lh "result-${variant}/nixos.erofs" "result-${variant}/nixos.id"

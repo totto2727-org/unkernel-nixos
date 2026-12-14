@@ -23,7 +23,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist
-          for variant in nixos nixos-slim nixos-minimal; do
+          for variant in nixos nixos-systemd-slim nixos-systemd-minimal nixos-kw-init-slim nixos-kw-init-minimal; do
             echo "::group::Building .#${variant}"
             nix build ".#${variant}" -o "result-${variant}"
             cp "result-${variant}/nixos.erofs" "dist/${variant}.erofs"

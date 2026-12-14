@@ -26,6 +26,7 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--image-id", required=True, help="Image ID for KWDISTRO header")
     p.add_argument("--compress", default="zstd,level=15", help="EROFS compression spec (or 'none')")
     p.add_argument("--epoch", type=int, default=1700000000, help="Fixed UNIX timestamp")
+    p.add_argument("--setuid", action="append", default=[], help="Guest path (no leading /) to mark 04755 root:root")
     p.add_argument("--mode", action="append", default=[], help="Override mode as path=octal (e.g. tmp=1777)")
     p.add_argument("--owner", action="append", default=[], help="Override owner as prefix=uid:gid (e.g. home/user=1000:100)")
     p.add_argument("--store-gid", type=int, default=0, help="GID for /nix/store directory (e.g. 30000 for nixbld)")
@@ -49,6 +50,7 @@ def add_path(
     src: Path,
     arcname: str,
     epoch: int,
+    setuid_paths: set[str],
     mode_overrides: dict[str, int],
     owner_prefixes: list[tuple[str, int, int]],
     emitted_dirs: set[str],
@@ -88,7 +90,11 @@ def add_path(
     elif stat.S_ISREG(st.st_mode):
         ti.type = tarfile.REGTYPE
         ti.size = st.st_size
-        if arcname in mode_overrides:
+        if arcname in setuid_paths:
+            ti.uid = 0
+            ti.gid = 0
+            ti.mode = 0o4755
+        elif arcname in mode_overrides:
             ti.mode = mode_overrides[arcname]
         else:
             mode = stat.S_IMODE(st.st_mode)
@@ -107,12 +113,13 @@ def walk_tree(
     root: Path,
     arc_prefix: str,
     epoch: int,
+    setuid_paths: set[str],
     mode_overrides: dict[str, int],
     owner_prefixes: list[tuple[str, int, int]],
     emitted_dirs: set[str],
 ) -> None:
     if arc_prefix:
-        add_path(tf, root, arc_prefix, epoch, mode_overrides, owner_prefixes, emitted_dirs)
+        add_path(tf, root, arc_prefix, epoch, setuid_paths, mode_overrides, owner_prefixes, emitted_dirs)
         if not root.is_dir() or root.is_symlink():
             return
 
@@ -126,7 +133,7 @@ def walk_tree(
         for name in entries:
             src = Path(dirpath) / name
             arc = f"{base_arc}/{name}" if base_arc else name
-            add_path(tf, src, arc, epoch, mode_overrides, owner_prefixes, emitted_dirs)
+            add_path(tf, src, arc, epoch, setuid_paths, mode_overrides, owner_prefixes, emitted_dirs)
 
 
 def write_kwdistro_header(img_path: Path, distro: str, image_id: str) -> None:
@@ -159,6 +166,7 @@ def main() -> int:
     output = Path(args.output)
     output.parent.mkdir(parents=True, exist_ok=True)
 
+    setuid_paths = {p.lstrip("/") for p in args.setuid}
     mode_overrides: dict[str, int] = {}
     for item in args.mode:
         path, oct_str = item.split("=", 1)
@@ -202,7 +210,7 @@ def main() -> int:
     try:
         with tarfile.open(fileobj=proc.stdin, mode="w|", format=tarfile.PAX_FORMAT) as tf:
             # 1. Stage rootfs tree
-            walk_tree(tf, stage, "", args.epoch, mode_overrides, owner_prefixes, emitted_dirs)
+            walk_tree(tf, stage, "", args.epoch, setuid_paths, mode_overrides, owner_prefixes, emitted_dirs)
 
             # 2. Ensure /nix and /nix/store exist
             for d, gid, mode in [("nix", 0, 0o755), ("nix/store", args.store_gid, 0o1775)]:
@@ -214,7 +222,7 @@ def main() -> int:
             for sp in store_paths:
                 src = Path(sp)
                 arc = sp.lstrip("/")
-                walk_tree(tf, src, arc, args.epoch, mode_overrides, owner_prefixes, emitted_dirs)
+                walk_tree(tf, src, arc, args.epoch, setuid_paths, mode_overrides, owner_prefixes, emitted_dirs)
     finally:
         proc.stdin.close()
 
